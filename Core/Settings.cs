@@ -22,11 +22,17 @@ namespace UndoLastAction
         public const string GroupUndo = "Undo";
         public const string GroupHotkeysUndo = "HotkeysUndo";
 
-        public const string UndoActionName = "UndoMarqueeDelete";
-        public const string TogglePauseUndoActionName = "TogglePauseUndo";
-        public const string StopUndoActionName = "StopMarqueeUndo";
+        public const string UndoActionName = "UndoLastAction";
+        public const string TogglePauseUndoActionName = "TogglePauseUndoLastAction";
+        public const string StopUndoActionName = "StopUndoLastAction";
 
-        public Settings(IMod mod) : base(mod) => SetDefaults();
+        private readonly IMod m_Mod;
+
+        public Settings(IMod mod) : base(mod)
+        {
+            m_Mod = mod;
+            SetDefaults();
+        }
 
         [SettingsUIHidden]
         public bool LegacyImportComplete { get; set; }
@@ -90,6 +96,17 @@ namespace UndoLastAction
 
         [SettingsUISection(TabGeneral, GroupGlobalUndo)]
         public bool EnableUndoProgressFx { get; set; }
+
+        [SettingsUISection(TabGeneral, GroupGlobalUndo)]
+        [SettingsUIButton]
+        [SettingsUIConfirmation]
+        public bool ReimportLegacySettings
+        {
+            set
+            {
+                if (value) LegacySettingsMigrator.Import(m_Mod, this);
+            }
+        }
 
         public override void SetDefaults()
         {

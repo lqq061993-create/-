@@ -1,5 +1,10 @@
 using System;
 using System.IO;
+using System.Linq;
+using System.Reflection;
+using Colossal;
+using Colossal.IO.AssetDatabase;
+using Game.Settings;
 using Game.Input;
 using UndoLastAction;
 
@@ -19,6 +24,7 @@ internal static class PolicyTests
         VerifyHistory();
         VerifyCaptureAndKeys();
         VerifySettings();
+        VerifySettingsLocalization();
         VerifyUi();
         Console.WriteLine($"UndoLastAction: {s_Assertions} assertions passed.");
         return 0;
@@ -66,21 +72,88 @@ internal static class PolicyTests
 
     private static void VerifySettings()
     {
-        var from = new Settings(null) { UndoTrackTerrain = true, UndoTrackBuild = false, UndoBuildings = false,
-            EnableUndoProgressFx = true, MaxUndoHistorySteps = 30, UndoBinding = new ProxyBinding { TestKey = 7 },
-            TogglePauseUndoBinding = new ProxyBinding { TestKey = 8 }, StopUndoBinding = new ProxyBinding { TestKey = 9 },
-            Language = InterfaceLanguage.English };
-        var to = new Settings(null);
-        LegacySettingsMigrator.CopyPreferences(from, to);
-        Check(to.LegacyImportComplete && !to.UndoTrackBuild && !to.UndoBuildings && to.EnableUndoProgressFx,
-            "Imports the undo preferences and records migration.");
-        Check(!to.UndoTrackTerrain && to.MaxUndoHistorySteps == 20 && to.Language == InterfaceLanguage.FollowGame,
-            "Terrain stays disabled, the history cap applies, and unrelated preferences are skipped.");
-        Check(to.UndoBinding.TestKey == 7 && to.TogglePauseUndoBinding.TestKey == 8 && to.StopUndoBinding.TestKey == 9,
-            "All three bindings migrate.");
-        to.MaxUndoHistorySteps = 4;
-        LegacySettingsMigrator.CopyPreferences(from, to);
-        Check(to.MaxUndoHistorySteps == 4, "Second migration preserves edits.");
+        var current = new Settings(null);
+        RegisterShortcut(Settings.UndoActionName, "z");
+        RegisterShortcut(Settings.TogglePauseUndoActionName, "");
+        RegisterShortcut(Settings.StopUndoActionName, "");
+        current.UndoBinding = new ProxyBinding { action = "UndoMarqueeDelete", path = "x", modifiers = 1 };
+        LegacySettingsMigrator.RestoreShortcuts(current, current);
+        Check(current.UndoBinding.action == Settings.UndoActionName && current.UndoBinding.path == "x",
+            "An existing custom shortcut survives the action rename.");
+
+        int reads = 0;
+        AssetDatabase.global.OnLoad = (name, target, fallback) =>
+        {
+            reads++;
+            var legacy = (Settings)target;
+            Check(name == "MarqueeDelete" && ((Settings)fallback).MaxUndoHistorySteps == 10,
+                "Legacy decoding uses the normal history default.");
+            // Real .coc files can omit the unchanged history field entirely.
+            legacy.Language = InterfaceLanguage.SimplifiedChinese;
+            legacy.UndoTrackBuild = false;
+            legacy.UndoBuildings = false;
+            legacy.EnableUndoProgressFx = true;
+            legacy.UndoTrackTerrain = true;
+            legacy.UndoBinding = new ProxyBinding { action = "UndoMarqueeDelete", path = "z", modifiers = 3 };
+            legacy.TogglePauseUndoBinding = new ProxyBinding { action = "TogglePauseUndo", path = "p" };
+            legacy.StopUndoBinding = new ProxyBinding { action = "StopMarqueeUndo", path = "" };
+        };
+
+        LegacySettingsMigrator.ImportOnce(null, current);
+        Check(current.LegacyImportComplete && !current.UndoTrackBuild && !current.UndoBuildings && current.EnableUndoProgressFx,
+            "Imports saved prefs when the history field is absent.");
+        Check(!current.UndoTrackTerrain && current.MaxUndoHistorySteps == 10 && current.Language == InterfaceLanguage.SimplifiedChinese,
+            "Terrain stays disabled, default history survives, and language migrates.");
+        Check(current.UndoBinding.action == Settings.UndoActionName && current.UndoBinding.path == "z" &&
+            current.UndoBinding.modifiers == 3, "The registered undo action receives the old path and modifiers.");
+        Check(current.TogglePauseUndoBinding.action == Settings.TogglePauseUndoActionName &&
+            current.TogglePauseUndoBinding.path == "p", "Pause uses the registered action.");
+        Check(current.StopUndoBinding.action == Settings.StopUndoActionName &&
+            current.StopUndoBinding.path == "", "An explicitly unbound shortcut is preserved.");
+        current.UndoBuildings = true;
+        LegacySettingsMigrator.ImportOnce(null, current);
+        Check(reads == 1 && current.UndoBuildings, "Automatic migration runs once and preserves later edits.");
+        current.ReimportLegacySettings = true;
+        Check(reads == 2 && !current.UndoBuildings, "Reimport recovers users already marked as migrated.");
+
+        AssetDatabase.global.OnLoad = null;
+        current.MaxUndoHistorySteps = 4;
+        current.Language = InterfaceLanguage.English;
+        LegacySettingsMigrator.Import(null, current);
+        Check(current.MaxUndoHistorySteps == 4 && current.Language == InterfaceLanguage.English &&
+            current.TogglePauseUndoBinding.path == "p", "Missing legacy content leaves current values intact.");
+    }
+
+    private static void RegisterShortcut(string action, string path)
+    {
+        InputManager.instance.Actions.Add(action, new ProxyAction(new ProxyBinding { action = action, path = path }));
+    }
+
+    private static void VerifySettingsLocalization()
+    {
+        var settings = new Settings(null);
+        IDictionarySource[] sources = { new LocaleEN(settings), new LocaleZH(settings) };
+        foreach (IDictionarySource source in sources)
+        {
+            var entries = source.ReadEntries(null, null).ToDictionary(entry => entry.Key, entry => entry.Value);
+            void Verify(string key) => Check(entries.TryGetValue(key, out string text) && !string.IsNullOrWhiteSpace(text),
+                $"Missing localized settings entry: {key}");
+            Verify(settings.GetSettingsLocaleID());
+            Verify(settings.GetBindingMapLocaleID());
+            foreach (string tab in new[] { Settings.TabGeneral, Settings.TabHotkeys })
+                Verify(settings.GetOptionTabLocaleID(tab));
+            foreach (string group in new[] { Settings.GroupGlobalUndo, Settings.GroupUndo, Settings.GroupHotkeysUndo })
+                Verify(settings.GetOptionGroupLocaleID(group));
+            foreach (PropertyInfo property in typeof(Settings).GetProperties())
+            {
+                if (!property.IsDefined(typeof(SettingsUISectionAttribute), false)) continue;
+                Verify(settings.GetOptionLabelLocaleID(property.Name));
+                Verify(settings.GetOptionDescLocaleID(property.Name));
+            }
+            Verify(settings.GetOptionWarningLocaleID(nameof(Settings.ReimportLegacySettings)));
+            foreach (string action in new[] { Settings.UndoActionName, Settings.TogglePauseUndoActionName, Settings.StopUndoActionName })
+                Verify(settings.GetBindingKeyLocaleID(action));
+        }
     }
 
     private static void VerifyUi()
@@ -88,6 +161,9 @@ internal static class PolicyTests
         string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
         string bindings = File.ReadAllText(Path.Combine(root, "ui/src/mods/bindings.ts"));
         string entry = File.ReadAllText(Path.Combine(root, "ui/src/index.tsx"));
+        string hud = File.ReadAllText(Path.Combine(root, "ui/src/mods/global-undo-hud.tsx"));
+        Check(!hud.Contains("MutationObserver") && hud.Contains("clearInterval(dialogTimer)"),
+            "Dialog tracking is independent of city HUD mutations and cleans up its timer.");
         string ui = File.ReadAllText(Path.Combine(root, "ui/src/mods/undo-ui.tsx"));
         Check(bindings.Contains("GROUP = \"undolastaction\"") && !bindings.Contains("marqueedelete") &&
             !bindings.Contains("filterBuildings") && !bindings.Contains("colorPalette"), "Bindings are isolated to this mod.");

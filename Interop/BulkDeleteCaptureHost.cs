@@ -14,7 +14,7 @@ namespace UndoLastAction
         private readonly Func<bool> m_ReplayBusy;
         private readonly Func<bool> m_ReplayPaused;
         private readonly HashSet<int> m_Batches = new HashSet<int>();
-        private HashSet<Entity> m_Roots;
+        private HashSet<Entity> m_PlannedSubmitted;
         private string m_Ticket;
         private string m_Operation;
         private Func<World, bool> m_ExternalBusy;
@@ -48,14 +48,15 @@ namespace UndoLastAction
         }
 
         public (bool isPartial, int capturedEst, int uncapturedEst, int[] uncapturedByCat6, string reason) Preflight(
-            World world, EntityManager manager, string operation, int revision, IReadOnlyCollection<Entity> roots,
-            IReadOnlyCollection<Entity> submitted, IReadOnlyCollection<Entity> affected, bool allowPartial)
+            World world, EntityManager manager, string operation, int revision, IReadOnlyCollection<Entity> selectionRoots,
+            IReadOnlyCollection<Entity> plannedSubmitted, IReadOnlyCollection<Entity> plannedAffected, bool underground)
         {
             var status = QueryStatus(world);
-            if (!status.canRecord || !world.EntityManager.Equals(manager))
-                return (false, 0, 0, new int[6], status.unavailableReason);
+            if (!status.canRecord) return (false, 0, 0, new int[6], status.unavailableReason);
+            if (!world.EntityManager.Equals(manager) || plannedSubmitted == null || plannedSubmitted.Count == 0)
+                return (false, 0, 0, new int[6], "UndoInvalidCapture");
             var estimate = new SnapshotReplay();
-            bool partial = estimate.PrepareBatchedCapture(manager, CreatePlan(roots, submitted, affected));
+            bool partial = estimate.PrepareBatchedCapture(manager, CreatePlan(null, plannedSubmitted, plannedAffected));
             var coverage = estimate.GetPreparedCoverage();
             UndoCategoryCounts missed = coverage.uncaptured;
             return (partial || missed.Total > 0, coverage.captured, missed.Total,
@@ -63,26 +64,23 @@ namespace UndoLastAction
         }
 
         public (bool ok, string ticketId, bool isPartial, int captured, int uncaptured, string error) BeginCapture(
-            World world, EntityManager manager, string operation, int revision, IReadOnlyCollection<Entity> roots,
-            IReadOnlyCollection<Entity> submitted, bool allowPartial)
+            World world, EntityManager manager, string operation, int revision, IReadOnlyCollection<Entity> plannedSubmitted,
+            IReadOnlyCollection<Entity> plannedAffected, bool underground)
         {
             var status = QueryStatus(world);
             if (!status.canRecord) return (false, null, false, 0, 0, status.unavailableReason);
-            if (!world.EntityManager.Equals(manager) || submitted == null || submitted.Count == 0)
+            if (!world.EntityManager.Equals(manager) || plannedSubmitted == null || plannedSubmitted.Count == 0)
                 return (false, null, false, 0, 0, "UndoInvalidCapture");
 
-            DeletionPlan plan = CreatePlan(roots, submitted, null);
+            // City2.UndoBridge.v1 carries the view in its last argument. BulkDelete decides
+            // whether to submit or release this frozen ticket after seeing partial coverage.
+            DeletionPlan plan = CreatePlan(null, plannedSubmitted, plannedAffected);
             bool partial = m_Capture.PrepareBatchedCapture(manager, plan);
             var coverage = m_Capture.GetPreparedCoverage();
             partial |= coverage.uncaptured.Total > 0;
-            if (partial && !allowPartial)
-            {
-                m_Capture.DiscardPreparedCapture();
-                return (false, null, true, coverage.captured, coverage.uncaptured.Total, "UndoPartial");
-            }
 
             m_History.FlushOpenStroke();
-            m_Roots = plan.Roots;
+            m_PlannedSubmitted = plan.Submitted;
             m_Operation = string.IsNullOrEmpty(operation) ? "Bulk Delete" : operation;
             m_Ticket = Guid.NewGuid().ToString("N");
             return (true, m_Ticket, partial, coverage.captured, coverage.uncaptured.Total, string.Empty);
@@ -96,7 +94,7 @@ namespace UndoLastAction
             m_LastSubmissionFrame = UnityEngine.Time.frameCount;
             var confirmed = new HashSet<Entity>(submitted);
             var roots = new HashSet<Entity>(confirmed);
-            roots.IntersectWith(m_Roots);
+            roots.IntersectWith(m_PlannedSubmitted);
             m_Capture.RecordSubmittedBatch(world.EntityManager, CreatePlan(roots, confirmed, null), frozenOnly: true);
         }
 
@@ -149,7 +147,7 @@ namespace UndoLastAction
         {
             m_Ticket = null;
             m_Operation = null;
-            m_Roots = null;
+            m_PlannedSubmitted = null;
             m_Batches.Clear();
             m_Capture.DiscardPreparedCapture();
         }

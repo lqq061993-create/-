@@ -7,7 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="PolicyTests.cs;SettingsApiShim.cs" />
-    <Compile Include="../Core/Settings.cs;../Core/LegacySettingsMigrator.cs;../Core/Compatibility.cs" />
+    <Compile Include="../Core/Settings.cs;../Core/Localization.cs;../Core/LegacySettingsMigrator.cs;../Core/Compatibility.cs" />
     <Compile Include="../Recording/GlobalUndoPolicy.cs;../Recording/UndoHistoryStack.cs" />
     <Compile Include="../Replay/AssetCategory.cs;../Replay/SelectiveUndoLogic.cs;../Replay/UndoBatchPolicy.cs" />
   </ItemGroup>

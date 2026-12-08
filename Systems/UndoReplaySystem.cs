@@ -27,7 +27,7 @@ namespace UndoLastAction
         internal bool InputBlocked { get; set; }
         internal bool CanUse => Mod.RuntimeActive && Tools != null && (Tools.actionMode & GameMode.GameOrEditor) != 0;
         internal bool SuppressCapture => History.HasActiveUndo || History.Remaps.HasPending ||
-            m_LastWriteFrame == Time.frameCount || (m_BulkCapture?.IsSubmitting ?? false);
+            m_LastWriteFrame == UnityEngine.Time.frameCount || (m_BulkCapture?.IsSubmitting ?? false);
         internal bool YieldsToTool
         {
             get
@@ -38,7 +38,7 @@ namespace UndoLastAction
         }
 
         internal bool HasPendingWrites => History.HasActiveUndo || History.Remaps.HasPending ||
-            (m_Refresh?.HasPending ?? false) || (m_Cleanup?.HasPending ?? false) || m_LastWriteFrame == Time.frameCount;
+            (m_Refresh?.HasPending ?? false) || (m_Cleanup?.HasPending ?? false) || m_LastWriteFrame == UnityEngine.Time.frameCount;
         internal bool CanStart => CanUse && Compatibility.CanReplay && !YieldsToTool &&
             !(m_BulkCapture?.BlocksReplay ?? false) && !History.Remaps.HasPending && !History.IsReplaying;
         internal UndoAssetMask SelectedCategories => Mod.Settings?.BuildUndoMask() ?? UndoAssetMask.All;
@@ -116,7 +116,7 @@ namespace UndoLastAction
                 return;
             }
 
-            History.TickCoalescer(Tools, Time.frameCount);
+            History.TickCoalescer(Tools, UnityEngine.Time.frameCount);
             ProcessHotkeys();
             if (m_Barrier == null) return;
 
@@ -124,13 +124,13 @@ namespace UndoLastAction
             bool hadReplay = History.IsReplaying;
             if (Compatibility.CanReplay && (m_Refresh.HasPending || m_Cleanup.HasPending))
             {
-                m_LastWriteFrame = Time.frameCount;
+                m_LastWriteFrame = UnityEngine.Time.frameCount;
                 m_Refresh.Advance(m_Barrier);
             }
 
             if (hadReplay)
             {
-                m_LastWriteFrame = Time.frameCount;
+                m_LastWriteFrame = UnityEngine.Time.frameCount;
                 var cityConfig = World.GetExistingSystemManaged<Game.City.CityConfigurationSystem>();
                 History.TickReplay(EntityManager, m_Barrier, World.GetExistingSystemManaged<TerrainSystem>(),
                     World.GetExistingSystemManaged<WaterSystem>(), null, null, Snapshots, out bool completed,

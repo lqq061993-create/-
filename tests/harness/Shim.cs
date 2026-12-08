@@ -322,7 +322,9 @@ namespace Game
 
     public abstract class GameSystemBase
     {
-        public Unity.Entities.World World { get; } = new Unity.Entities.World();
+        public Unity.Entities.World World { get; internal set; } = new Unity.Entities.World();
+        [Obsolete("Use UnityEngine.Time for render frames.", true)]
+        public Unity.Core.TimeData Time => default;
         public Unity.Entities.EntityManager EntityManager => World.EntityManager;
         protected Unity.Jobs.JobHandle Dependency { get; set; }
         protected Unity.Entities.EntityQuery GetEntityQuery(params Unity.Entities.ComponentType[] types) => EntityManager.CreateEntityQuery(types);
@@ -332,6 +334,7 @@ namespace Game
         protected virtual void OnUpdate() { }
         protected virtual void OnDestroy() { }
         public void CreateForTest() => OnCreate();
+        public void DestroyForTest() => OnDestroy();
         public void UpdateForTest() => OnUpdate();
     }
 }
@@ -349,6 +352,7 @@ namespace Unity.Entities
         {
             if (m_Systems.TryGetValue(typeof(T), out object existing)) return (T)existing;
             var created = new T();
+            if (created is Game.GameSystemBase system) system.World = this;
             m_Systems[typeof(T)] = created;
             return created;
         }
@@ -372,3 +376,5 @@ namespace UndoLastAction
 }
 
 namespace Colossal.Serialization.Entities { public enum Purpose { LoadGame } }
+
+namespace Unity.Core { public struct TimeData { } }

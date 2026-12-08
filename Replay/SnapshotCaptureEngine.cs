@@ -171,6 +171,7 @@ namespace UndoLastAction
                 Entity entity = ordered[i];
                 if (totalWeight >= MaxEntitiesPerSnapshot)
                 {
+                    if (!IsBudgetCaptureRoot(em, entity, fullPlan)) continue;
                     frozen.FrozenTruncated = true;
                     frozen.SkippedByBudget.Add(entity, BudgetCategory(em, entity));
                     continue;
@@ -317,6 +318,44 @@ namespace UndoLastAction
             }
         }
 
+        private static bool IsBudgetCaptureRoot(EntityManager em, Entity entity, DeletionPlan plan)
+        {
+            if (em.HasComponent<Edge>(entity)) return IsStandaloneCaptureEdge(em, entity, plan);
+            if (em.HasComponent<Area>(entity)) return TryGetAreaCaptureOwner(em, entity, plan, out _);
+            return (em.HasComponent<Building>(entity) || em.HasComponent<GameObject>(entity)) &&
+                !em.HasComponent<Owner>(entity);
+        }
+
+        private static bool IsStandaloneCaptureEdge(EntityManager em, Entity entity, DeletionPlan plan)
+        {
+            bool hasOwner = em.HasComponent<Owner>(entity);
+            bool ownerInPlan = hasOwner && IsPlanned(em.GetComponentData<Owner>(entity).m_Owner, plan);
+            if (!ownerInPlan && em.HasComponent<Attached>(entity))
+            {
+                Entity parent = em.GetComponentData<Attached>(entity).m_Parent;
+                if (IsPlanned(parent, plan) && IsSubNetOf(em, parent, entity)) return false;
+            }
+            return SelectiveUndoLogic.ShouldCaptureEdgeAsStandalone(hasOwner, ownerInPlan);
+        }
+
+        private static bool TryGetAreaCaptureOwner(EntityManager em, Entity entity, DeletionPlan plan, out Entity liveOwner)
+        {
+            liveOwner = Entity.Null;
+            if (em.HasComponent<MapTile>(entity) || em.HasComponent<District>(entity) || em.HasComponent<OverlayDistrict>(entity))
+                return false;
+            if (!em.HasComponent<Owner>(entity)) return true;
+
+            Entity owner = em.GetComponentData<Owner>(entity).m_Owner;
+            if (owner == Entity.Null || !em.Exists(owner) || em.HasComponent<Deleted>(owner) || IsPlanned(owner, plan))
+                return false;
+
+            liveOwner = owner;
+            return true;
+        }
+
+        private static bool IsPlanned(Entity entity, DeletionPlan plan) =>
+            entity != Entity.Null && plan != null && (plan.Submitted.Contains(entity) || plan.Roots.Contains(entity));
+
         private static bool TryCaptureSingleRoot(
             EntityManager em,
             Entity entity,
@@ -345,29 +384,7 @@ namespace UndoLastAction
 
             if (em.HasComponent<Edge>(entity))
             {
-                bool hasOwner = em.HasComponent<Owner>(entity);
-                bool ownerInPlan = false;
-                if (hasOwner)
-                {
-                    Entity owner = em.GetComponentData<Owner>(entity).m_Owner;
-                    ownerInPlan = owner != Entity.Null && (plan.Submitted.Contains(owner) || (plan.Roots != null && plan.Roots.Contains(owner)));
-                }
-
-                if (!ownerInPlan && em.HasComponent<Attached>(entity))
-                {
-                    Entity parent = em.GetComponentData<Attached>(entity).m_Parent;
-                    if (parent != Entity.Null &&
-                        (plan.Submitted.Contains(parent) || (plan.Roots != null && plan.Roots.Contains(parent))) &&
-                        IsSubNetOf(em, parent, entity))
-                    {
-                        return false;
-                    }
-                }
-
-                if (!SelectiveUndoLogic.ShouldCaptureEdgeAsStandalone(hasOwner, ownerInPlan))
-                {
-                    return false;
-                }
+                if (!IsStandaloneCaptureEdge(em, entity, plan)) return false;
 
                 if (TryCaptureNetRecord(em, entity, out UndoNetRecord netRec))
                 {
@@ -382,22 +399,7 @@ namespace UndoLastAction
 
             if (em.HasComponent<Area>(entity))
             {
-                if (em.HasComponent<MapTile>(entity) || em.HasComponent<District>(entity) || em.HasComponent<OverlayDistrict>(entity))
-                {
-                    return false;
-                }
-
-                Entity liveOwner = Entity.Null;
-                if (em.HasComponent<Owner>(entity))
-                {
-                    Entity areaOwner = em.GetComponentData<Owner>(entity).m_Owner;
-                    if (areaOwner == Entity.Null || !em.Exists(areaOwner) || em.HasComponent<Deleted>(areaOwner) ||
-                        (plan != null && (plan.Submitted.Contains(areaOwner) || (plan.Roots != null && plan.Roots.Contains(areaOwner)))))
-                    {
-                        return false;
-                    }
-                    liveOwner = areaOwner;
-                }
+                if (!TryGetAreaCaptureOwner(em, entity, plan, out Entity liveOwner)) return false;
 
                 if (TryCaptureAreaRecord(em, entity, out UndoAreaRecord areaRec, liveOwner))
                 {

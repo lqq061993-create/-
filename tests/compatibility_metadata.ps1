@@ -67,6 +67,7 @@ function Get-UndoCompatibilityMetadata {
     }
     [pscustomobject]@{
         Reader = $reader
+        ManagedDirectory = (Resolve-Path -LiteralPath $managed).Path
         GameMvid = $actualMvid
         GameVersion = $actualVersion
         TargetMvid = $mvid

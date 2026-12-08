@@ -1,4 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using Colossal.IO.AssetDatabase;
+using Game.Input;
 using Game.Modding;
 
 namespace UndoLastAction
@@ -8,38 +12,71 @@ namespace UndoLastAction
         internal static void ImportOnce(IMod mod, Settings current)
         {
             current.UndoTrackTerrain = false;
-            if (current.LegacyImportComplete) return;
+            if (!current.LegacyImportComplete) Import(mod, current);
+        }
 
-            // Use the game's settings decoder to deserialize the legacy .coc by property name.
-            var legacy = new Settings(mod) { MaxUndoHistorySteps = -1 };
-            var defaults = new Settings(mod) { MaxUndoHistorySteps = -1 };
+        internal static void Import(IMod mod, Settings current)
+        {
+            // The old settings asset can contain only changed fields. Seed both objects with
+            // the current preferences so absent fields and absent files keep their values.
+            var legacy = new Settings(mod);
+            var defaults = new Settings(mod);
+            CopyPreferences(current, legacy);
+            CopyPreferences(current, defaults);
             AssetDatabase.global.LoadSettings("MarqueeDelete", legacy, defaults);
-            if (legacy.MaxUndoHistorySteps >= 0) CopyPreferences(legacy, current);
-            else current.LegacyImportComplete = true;
+
+            CopyPreferences(legacy, current);
+            RestoreShortcuts(current, legacy);
+            current.LegacyImportComplete = true;
             current.ApplyAndSave();
         }
 
-        internal static void CopyPreferences(Settings legacy, Settings current)
+        internal static void CopyPreferences(Settings source, Settings target)
         {
-            if (current.LegacyImportComplete) return;
-            current.EnableGlobalUndo = legacy.EnableGlobalUndo;
-            current.UndoTrackBuild = legacy.UndoTrackBuild;
-            current.UndoTrackBulldoze = legacy.UndoTrackBulldoze;
-            current.UndoTrackUpgrade = legacy.UndoTrackUpgrade;
-            current.UndoTrackZone = legacy.UndoTrackZone;
-            current.UndoTrackTerrain = false;
-            current.MaxUndoHistorySteps = GlobalUndoPolicy.ClampHistoryDepth(legacy.MaxUndoHistorySteps);
-            current.EnableUndoProgressFx = legacy.EnableUndoProgressFx;
-            current.UndoBuildings = legacy.UndoBuildings;
-            current.UndoNetworks = legacy.UndoNetworks;
-            current.UndoAreas = legacy.UndoAreas;
-            current.UndoTrees = legacy.UndoTrees;
-            current.UndoProps = legacy.UndoProps;
-            current.UndoDecals = legacy.UndoDecals;
-            current.UndoBinding = legacy.UndoBinding;
-            current.TogglePauseUndoBinding = legacy.TogglePauseUndoBinding;
-            current.StopUndoBinding = legacy.StopUndoBinding;
-            current.LegacyImportComplete = true;
+            target.EnableGlobalUndo = source.EnableGlobalUndo;
+            target.UndoTrackBuild = source.UndoTrackBuild;
+            target.UndoTrackBulldoze = source.UndoTrackBulldoze;
+            target.UndoTrackUpgrade = source.UndoTrackUpgrade;
+            target.UndoTrackZone = source.UndoTrackZone;
+            target.UndoTrackTerrain = false;
+            target.MaxUndoHistorySteps = GlobalUndoPolicy.ClampHistoryDepth(source.MaxUndoHistorySteps);
+            target.EnableUndoProgressFx = source.EnableUndoProgressFx;
+            target.UndoBuildings = source.UndoBuildings;
+            target.UndoNetworks = source.UndoNetworks;
+            target.UndoAreas = source.UndoAreas;
+            target.UndoTrees = source.UndoTrees;
+            target.UndoProps = source.UndoProps;
+            target.UndoDecals = source.UndoDecals;
+            if (Enum.IsDefined(typeof(InterfaceLanguage), source.Language)) target.Language = source.Language;
+        }
+
+        internal static void RestoreShortcuts(Settings target, Settings saved)
+        {
+            // The old settings object is only a source of key paths and modifiers.
+            // The new action and binding IDs come from the registered UndoLastAction map.
+            target.UndoBinding = Rebind(target, Settings.UndoActionName, saved.UndoBinding, target.UndoBinding);
+            target.TogglePauseUndoBinding = Rebind(target, Settings.TogglePauseUndoActionName, saved.TogglePauseUndoBinding, target.TogglePauseUndoBinding);
+            target.StopUndoBinding = Rebind(target, Settings.StopUndoActionName, saved.StopUndoBinding, target.StopUndoBinding);
+        }
+
+        private static ProxyBinding Rebind(Settings target, string actionName, ProxyBinding saved, ProxyBinding fallback)
+        {
+            var input = InputManager.instance;
+            var action = target.GetAction(actionName);
+            if (input == null || action == null) return fallback;
+
+            var registered = action.bindings.FirstOrDefault();
+            var comparer = EqualityComparer<ProxyBinding>.Default;
+            if (comparer.Equals(registered, default)) return fallback;
+            if (comparer.Equals(saved, default) ||
+                (Equals(saved.path, registered.path) && Equals(saved.modifiers, registered.modifiers)))
+                return registered;
+
+            var bindingToApply = registered.Copy();
+            bindingToApply.path = saved.path;
+            bindingToApply.modifiers = saved.modifiers;
+            input.SetBinding(bindingToApply, out _);
+            return action.bindings.FirstOrDefault();
         }
     }
 }

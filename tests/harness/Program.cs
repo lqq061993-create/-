@@ -99,9 +99,11 @@ internal static partial class HarnessProgram
         Run("scenario 59 (an occupied building site is preserved)", ScenarioOccupiedSite);
         Run("scenario 60 (paused selection and idempotent resume and stop)", ScenarioReplayControls);
         Run("scenario 61 (uncommitted deletion times out without later writes)", ScenarioReplayBarrierTimeout);
+        Run("scenario 62 (packaged bridge accepts partial ground capture)", ScenarioPackagedBridgePartialCapture);
+        Run("scenario 63 (leaving the city clears published undo bindings)", ScenarioUiUnavailableReset);
 
         Console.WriteLine(s_Failures == 0
-            ? "Undo harness: 61 scenarios, " + s_Checks + " checks passed"
+            ? "Undo harness: 63 scenarios, " + s_Checks + " checks passed"
             : "Undo harness: " + s_Failures + " of " + s_Checks + " checks failed");
         return s_Failures == 0 ? 0 : 1;
     }

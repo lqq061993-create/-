@@ -72,6 +72,12 @@ function isEditableElement(el: EventTarget | null): boolean {
     return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || !!node.isContentEditable;
 }
 
+const modalSelector = '[aria-modal="true"], [role="alertdialog"], dialog[open]';
+
+function isInputBlocked(): boolean {
+    return isEditableElement(document.activeElement) || document.querySelector(modalSelector) != null;
+}
+
 function formatRelativeTime(
     ts: number,
     nowSec: number,
@@ -186,21 +192,20 @@ export function GlobalUndoOverlay(): JSX.Element | null {
         if (!canUse) return;
         let blocked = false;
         function update() {
-            const focused = document.activeElement;
-            const modal = document.querySelector('[aria-modal="true"], [role="alertdialog"], dialog[open]');
-            const next = isEditableElement(focused) || modal != null;
+            const next = isInputBlocked();
             if (next !== blocked) {
                 blocked = next;
                 setInputBlocked(blocked);
             }
         }
-        const observer = new MutationObserver(update);
-        observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-modal", "open"] });
+        // Some Cohtml dialogs never take focus. Poll their state at a fixed rate,
+        // independently of how often city statistics and tooltips update the DOM.
+        const dialogTimer = window.setInterval(update, 250);
         document.addEventListener("focusin", update);
         document.addEventListener("focusout", update);
         update();
         return () => {
-            observer.disconnect();
+            window.clearInterval(dialogTimer);
             document.removeEventListener("focusin", update);
             document.removeEventListener("focusout", update);
             if (blocked) setInputBlocked(false);
@@ -227,20 +232,12 @@ export function GlobalUndoOverlay(): JSX.Element | null {
             return;
         }
         const onKeyDown = (e: KeyboardEvent) => {
-            if (e.defaultPrevented || e.repeat) {
-                return;
-            }
-            if (
-                isEditableElement(e.target) ||
-                (typeof document !== "undefined" && isEditableElement(document.activeElement))
-            ) {
-                return;
-            }
-            if (e.key === "Escape" || e.key === "Esc" || e.code === "Escape" || e.keyCode === 27) {
-                e.preventDefault();
-                e.stopPropagation();
-                setGlobalUndoPanelOpen(false);
-            }
+            if (e.defaultPrevented || e.repeat) return;
+            const isEscape = e.key === "Escape" || e.key === "Esc" || e.code === "Escape" || e.keyCode === 27;
+            if (!isEscape || isEditableElement(e.target) || isInputBlocked()) return;
+            e.preventDefault();
+            e.stopPropagation();
+            setGlobalUndoPanelOpen(false);
         };
         window.addEventListener("keydown", onKeyDown);
         return () => {

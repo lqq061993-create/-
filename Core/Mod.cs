@@ -27,6 +27,7 @@ namespace UndoLastAction
             Settings = new Settings(this);
             Settings.RegisterKeyBindings();
             AssetDatabase.global.LoadSettings(ModName, Settings, new Settings(this));
+            LegacySettingsMigrator.RestoreShortcuts(Settings, Settings);
             LegacySettingsMigrator.ImportOnce(this, Settings);
             RegisterLocalizations();
             Settings.RegisterInOptionsUI();

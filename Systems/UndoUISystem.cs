@@ -7,6 +7,7 @@ namespace UndoLastAction
     {
         private const string Group = "undolastaction";
         private bool m_PanelOpen;
+        private bool m_WasAvailable;
         private ValueBinding<bool> m_CanUseBinding;
         private ValueBinding<bool> m_OptUndoFxBinding;
         private ValueBinding<bool> m_CompatCanUndoBinding;
@@ -109,7 +110,7 @@ namespace UndoLastAction
             AddBinding(new TriggerBinding<bool>(Group, "setGlobalUndoPanelOpen", SetPanelOpen));
             AddBinding(new TriggerBinding<bool>(Group, "setInputBlocked", inputBlocked =>
             {
-                if (Mod.Replay != null) Mod.Replay.InputBlocked = inputBlocked;
+                if (Mod.Replay != null) Mod.Replay.InputBlocked = m_WasAvailable && inputBlocked;
             }));
             AddBinding(new TriggerBinding<string, bool>(Group, "setOption", SetOption));
         }
@@ -119,16 +120,19 @@ namespace UndoLastAction
             base.OnUpdate();
             UndoReplaySystem replay = World.GetExistingSystemManaged<UndoReplaySystem>();
             bool canUse = replay?.CanUse == true && Compatibility.CanAccessUi;
+            if (!canUse && !m_WasAvailable) return;
+            m_WasAvailable = canUse;
             m_CanUseBinding.Update(canUse);
             if (!canUse)
             {
                 m_PanelOpen = false;
-                return;
+                if (replay != null) replay.InputBlocked = false;
             }
 
-            var undoUi = replay.History.GetSelectiveUiSnapshot(replay.SelectedCategories, replay.Snapshots);
-            UndoAssetMask undoMaskUi = undoUi.HasActiveUndo ? undoUi.EffectiveMask : replay.SelectedCategories;
-            bool canUndo = replay.CanStart && undoUi.CanUndo;
+            UndoAssetMask selectedCategories = canUse ? replay.SelectedCategories : UndoAssetMask.All;
+            var undoUi = canUse ? replay.History.GetSelectiveUiSnapshot(selectedCategories, replay.Snapshots) : default;
+            UndoAssetMask undoMaskUi = undoUi.HasActiveUndo ? undoUi.EffectiveMask : selectedCategories;
+            bool canUndo = canUse && replay.CanStart && undoUi.CanUndo;
             bool undoInProgress = undoUi.IsInProgress;
             bool undoBusy = undoUi.HasActiveUndo;
             int undoNext = undoUi.NextCount;
@@ -140,8 +144,8 @@ namespace UndoLastAction
             int undoNotCaptured = undoUi.NotCapturedCount;
             int undoHistoryDepth = undoUi.HistoryDepth;
             bool undoZeroMatch = undoUi.ZeroMatch;
-            m_OptUndoFxBinding.Update(Mod.Settings?.EnableUndoProgressFx == true);
-            m_CompatCanUndoBinding.Update(Compatibility.CanReplay);
+            m_OptUndoFxBinding.Update(canUse && Mod.Settings?.EnableUndoProgressFx == true);
+            m_CompatCanUndoBinding.Update(canUse && Compatibility.CanReplay);
             m_UndoIncludeBuildingsBinding.Update((undoMaskUi & UndoAssetMask.Buildings) != 0);
             m_UndoIncludeNetworksBinding.Update((undoMaskUi & UndoAssetMask.Networks) != 0);
             m_UndoIncludeAreasBinding.Update((undoMaskUi & UndoAssetMask.Areas) != 0);
@@ -172,12 +176,12 @@ namespace UndoLastAction
             m_UndoFinishedNotCapturedCountBinding.Update(undoUi.FinishedNotCapturedCount);
             m_UndoCaptureFailedCountBinding.Update(canUse ? undoUi.CaptureFailedCount : 0);
 
-            GlobalUndoUiState globalUndoUi = replay.History.GetGlobalUiState(replay.Tools);
-            m_GlobalUndoEnabledBinding.Update(globalUndoUi.GlobalUndoEnabled);
-            m_GlobalUndoTrackBuildBinding.Update(globalUndoUi.TrackBuild);
-            m_GlobalUndoTrackBulldozeBinding.Update(globalUndoUi.TrackBulldoze);
-            m_GlobalUndoTrackUpgradeBinding.Update(globalUndoUi.TrackUpgrade);
-            m_GlobalUndoTrackZoneBinding.Update(globalUndoUi.TrackZone);
+            GlobalUndoUiState globalUndoUi = canUse ? replay.History.GetGlobalUiState(replay.Tools) : default;
+            m_GlobalUndoEnabledBinding.Update(!canUse || globalUndoUi.GlobalUndoEnabled);
+            m_GlobalUndoTrackBuildBinding.Update(!canUse || globalUndoUi.TrackBuild);
+            m_GlobalUndoTrackBulldozeBinding.Update(!canUse || globalUndoUi.TrackBulldoze);
+            m_GlobalUndoTrackUpgradeBinding.Update(!canUse || globalUndoUi.TrackUpgrade);
+            m_GlobalUndoTrackZoneBinding.Update(!canUse || globalUndoUi.TrackZone);
             m_GlobalUndoYieldingBinding.Update(canUse && globalUndoUi.ExternalToolYielding);
             m_GlobalUndoYieldingToolBinding.Update(canUse ? (globalUndoUi.ExternalToolName ?? string.Empty) : string.Empty);
             m_GlobalUndoActiveKindBinding.Update(canUse ? (globalUndoUi.ActiveStepKind ?? "none") : "none");
@@ -185,12 +189,11 @@ namespace UndoLastAction
             m_GlobalUndoTopCountBinding.Update(canUse ? globalUndoUi.TopStepCount : 0);
             m_GlobalUndoHistoryJsonBinding.Update(canUse ? (globalUndoUi.HistoryJson ?? "[]") : "[]");
             m_GlobalUndoPanelOpenBinding.Update(m_PanelOpen);
-
         }
 
         private void SetPanelOpen(bool open)
         {
-            m_PanelOpen = open && Mod.Replay?.CanUse == true;
+            m_PanelOpen = open && m_WasAvailable && Mod.Replay?.CanUse == true;
             m_GlobalUndoPanelOpenBinding.Update(m_PanelOpen);
         }
 
