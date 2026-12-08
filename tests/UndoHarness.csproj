@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <UseAppHost>false</UseAppHost>
+    <NoWarn>CS0169;CS0414;CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="harness/*.cs" />
+    <Compile Include="SettingsApiShim.cs" />
+    <Compile Include="../Core/Settings.cs;../Core/LegacySettingsMigrator.cs;../Core/Compatibility.cs" />
+    <Compile Include="../Recording/*.cs;../Replay/*.cs;../Interop/*.cs" />
+    <Reference Include="Unity.Mathematics" HintPath="$(GameManagedDir)/Unity.Mathematics.dll" />
+    <Reference Include="Colossal.Mathematics" HintPath="$(GameManagedDir)/Colossal.Mathematics.dll" />
+  </ItemGroup>
+  <Target Name="CheckMathAssemblies" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(GameManagedDir)/Unity.Mathematics.dll') Or !Exists('$(GameManagedDir)/Colossal.Mathematics.dll')"
+           Text="请用 -p:GameManagedDir=游戏托管程序集目录 指定官方数学程序集。" />
+  </Target>
+</Project>

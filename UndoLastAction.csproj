@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>UndoLastAction</AssemblyName>
+    <RootNamespace>UndoLastAction</RootNamespace>
+    <Version>1.0.0</Version>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <NoStdLib>true</NoStdLib>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <DebugType>portable</DebugType>
+    <GameManagedDir Condition="'$(GameManagedDir)' == ''">$(CSII_INSTALLATIONPATH)/Cities2_Data/Managed</GameManagedDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Core/**/*.cs;Systems/**/*.cs;Recording/**/*.cs;Replay/**/*.cs;Interop/**/*.cs" />
+    <GameAssembly Include="mscorlib;netstandard;System;System.Core;Game;Unity.Entities;Unity.Collections;Unity.Mathematics;Unity.Burst;UnityEngine.CoreModule;UnityEngine.InputLegacyModule;Unity.InputSystem;Colossal.Core;Colossal.Localization;Colossal.Logging;Colossal.Mathematics;Colossal.Collections;Colossal.IO.AssetDatabase;Colossal.UI;Colossal.UI.Binding" />
+    <Reference Include="@(GameAssembly)">
+      <HintPath>$(GameManagedDir)/%(Identity).dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <Target Name="CheckGameAssemblies" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(GameManagedDir)/Game.dll')" Text="Game.dll 未找到。请运行 build.ps1 -GameInstallDir 游戏安装目录。" />
+  </Target>
+</Project>

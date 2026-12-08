@@ -1,0 +1,15 @@
+<Publish>
+  <ModId Value="" />
+  <DisplayName Value="撤回上一步" />
+  <ShortDescription Value="《城市：天际线 II》独立撤回模组，支持撤回建造、拆除、升级替换与分区涂刷。" />
+  <LongDescription>按 Ctrl+Z 或右键点击左上角图标，撤回最近一次操作。左键打开历史面板，查看记录、选择资产类别，并控制撤回进度。
+
+支持原版新建、推土机拆除、道路与建筑升级替换，以及分区涂刷。接入支持撤回接口的批量拆除模组后，可分别恢复建筑、管网、地表、树木、摆件和贴花。
+
+每个城市独立保留一至二十步历史，默认十步。静态资产撤回以重建请求提交为准。住户、就业、资金等模拟状态及地形改动不在恢复范围内。</LongDescription>
+  <Thumbnail Value="Properties/Thumbnail.png" />
+  <Tag Value="Code Mod" />
+  <ModVersion Value="1.0.0" />
+  <GameVersion Value="1.7.0f1" />
+  <ChangeLog>从原批量删除模组拆出独立的全局撤回、历史面板和批量拆除联动接口。</ChangeLog>
+</Publish>

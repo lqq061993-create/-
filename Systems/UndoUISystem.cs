@@ -1,0 +1,233 @@
+using Colossal.UI.Binding;
+using Game.UI;
+
+namespace UndoLastAction
+{
+    public sealed class UndoUISystem : UISystemBase
+    {
+        private const string Group = "undolastaction";
+        private bool m_PanelOpen;
+        private ValueBinding<bool> m_CanUseBinding;
+        private ValueBinding<bool> m_OptUndoFxBinding;
+        private ValueBinding<bool> m_CompatCanUndoBinding;
+        private ValueBinding<bool> m_UndoBusyBinding;
+        private ValueBinding<string> m_UndoNoticeBinding;
+        private ValueBinding<string> m_UndoFinishedNoticeBinding;
+        private ValueBinding<bool> m_CanUndoBinding;
+        private ValueBinding<bool> m_UndoInProgressBinding;
+        private ValueBinding<int> m_UndoNextCountBinding;
+        private ValueBinding<int> m_UndoRestoredCountBinding;
+        private ValueBinding<int> m_UndoTotalCountBinding;
+        private ValueBinding<int> m_UndoNotCapturedCountBinding;
+        private ValueBinding<bool> m_UndoIncludeBuildingsBinding;
+        private ValueBinding<bool> m_UndoIncludeNetworksBinding;
+        private ValueBinding<bool> m_UndoIncludeAreasBinding;
+        private ValueBinding<bool> m_UndoIncludeTreesBinding;
+        private ValueBinding<bool> m_UndoIncludePropsBinding;
+        private ValueBinding<bool> m_UndoIncludeDecalsBinding;
+        private ValueBinding<int> m_UndoCountBuildingsBinding;
+        private ValueBinding<int> m_UndoCountNetworksBinding;
+        private ValueBinding<int> m_UndoCountAreasBinding;
+        private ValueBinding<int> m_UndoCountTreesBinding;
+        private ValueBinding<int> m_UndoCountPropsBinding;
+        private ValueBinding<int> m_UndoCountDecalsBinding;
+        private ValueBinding<int> m_UndoHistoryDepthBinding;
+        private ValueBinding<int> m_UndoSkippedCountBinding;
+        private ValueBinding<bool> m_UndoZeroMatchBinding;
+        private ValueBinding<int> m_UndoFinishedRestoredCountBinding;
+        private ValueBinding<int> m_UndoFinishedSkippedCountBinding;
+        private ValueBinding<int> m_UndoFinishedTotalCountBinding;
+        private ValueBinding<int> m_UndoFinishedNotCapturedCountBinding;
+        private ValueBinding<int> m_UndoCaptureFailedCountBinding;
+        private ValueBinding<bool> m_GlobalUndoEnabledBinding;
+        private ValueBinding<bool> m_GlobalUndoTrackBuildBinding;
+        private ValueBinding<bool> m_GlobalUndoTrackBulldozeBinding;
+        private ValueBinding<bool> m_GlobalUndoTrackUpgradeBinding;
+        private ValueBinding<bool> m_GlobalUndoTrackZoneBinding;
+        private ValueBinding<bool> m_GlobalUndoYieldingBinding;
+        private ValueBinding<string> m_GlobalUndoYieldingToolBinding;
+        private ValueBinding<string> m_GlobalUndoActiveKindBinding;
+        private ValueBinding<string> m_GlobalUndoTopKindBinding;
+        private ValueBinding<int> m_GlobalUndoTopCountBinding;
+        private ValueBinding<string> m_GlobalUndoHistoryJsonBinding;
+        private ValueBinding<bool> m_GlobalUndoPanelOpenBinding;
+
+
+        protected override void OnCreate()
+        {
+            base.OnCreate();
+            AddBinding(m_CanUseBinding = new ValueBinding<bool>(Group, "canUse", false));
+            AddBinding(m_OptUndoFxBinding = new ValueBinding<bool>(Group, "optUndoFx", false));
+            AddBinding(m_CompatCanUndoBinding = new ValueBinding<bool>(Group, "compatCanUndo", false));
+            AddBinding(m_UndoBusyBinding = new ValueBinding<bool>(Group, "undoBusy", false));
+            AddBinding(m_UndoNoticeBinding = new ValueBinding<string>(Group, "undoNotice", ""));
+            AddBinding(m_UndoFinishedNoticeBinding = new ValueBinding<string>(Group, "undoFinishedNotice", ""));
+            AddBinding(m_CanUndoBinding = new ValueBinding<bool>(Group, "canUndo", false));
+            AddBinding(m_UndoInProgressBinding = new ValueBinding<bool>(Group, "undoInProgress", false));
+            AddBinding(m_UndoNextCountBinding = new ValueBinding<int>(Group, "undoNextCount", 0));
+            AddBinding(m_UndoRestoredCountBinding = new ValueBinding<int>(Group, "undoRestoredCount", 0));
+            AddBinding(m_UndoTotalCountBinding = new ValueBinding<int>(Group, "undoTotalCount", 0));
+            AddBinding(m_UndoNotCapturedCountBinding = new ValueBinding<int>(Group, "undoNotCapturedCount", 0));
+            AddBinding(m_UndoIncludeBuildingsBinding = new ValueBinding<bool>(Group, "undoIncludeBuildings", true));
+            AddBinding(m_UndoIncludeNetworksBinding = new ValueBinding<bool>(Group, "undoIncludeNetworks", true));
+            AddBinding(m_UndoIncludeAreasBinding = new ValueBinding<bool>(Group, "undoIncludeAreas", true));
+            AddBinding(m_UndoIncludeTreesBinding = new ValueBinding<bool>(Group, "undoIncludeTrees", true));
+            AddBinding(m_UndoIncludePropsBinding = new ValueBinding<bool>(Group, "undoIncludeProps", true));
+            AddBinding(m_UndoIncludeDecalsBinding = new ValueBinding<bool>(Group, "undoIncludeDecals", true));
+            AddBinding(m_UndoCountBuildingsBinding = new ValueBinding<int>(Group, "undoCountBuildings", 0));
+            AddBinding(m_UndoCountNetworksBinding = new ValueBinding<int>(Group, "undoCountNetworks", 0));
+            AddBinding(m_UndoCountAreasBinding = new ValueBinding<int>(Group, "undoCountAreas", 0));
+            AddBinding(m_UndoCountTreesBinding = new ValueBinding<int>(Group, "undoCountTrees", 0));
+            AddBinding(m_UndoCountPropsBinding = new ValueBinding<int>(Group, "undoCountProps", 0));
+            AddBinding(m_UndoCountDecalsBinding = new ValueBinding<int>(Group, "undoCountDecals", 0));
+            AddBinding(m_UndoHistoryDepthBinding = new ValueBinding<int>(Group, "undoHistoryDepth", 0));
+            AddBinding(m_UndoSkippedCountBinding = new ValueBinding<int>(Group, "undoSkippedCount", 0));
+            AddBinding(m_UndoZeroMatchBinding = new ValueBinding<bool>(Group, "undoZeroMatch", false));
+            AddBinding(m_UndoFinishedRestoredCountBinding = new ValueBinding<int>(Group, "undoFinishedRestoredCount", 0));
+            AddBinding(m_UndoFinishedSkippedCountBinding = new ValueBinding<int>(Group, "undoFinishedSkippedCount", 0));
+            AddBinding(m_UndoFinishedTotalCountBinding = new ValueBinding<int>(Group, "undoFinishedTotalCount", 0));
+            AddBinding(m_UndoFinishedNotCapturedCountBinding = new ValueBinding<int>(Group, "undoFinishedNotCapturedCount", 0));
+            AddBinding(m_UndoCaptureFailedCountBinding = new ValueBinding<int>(Group, "undoCaptureFailedCount", 0));
+            AddBinding(m_GlobalUndoEnabledBinding = new ValueBinding<bool>(Group, "globalUndoEnabled", true));
+            AddBinding(m_GlobalUndoTrackBuildBinding = new ValueBinding<bool>(Group, "globalUndoTrackBuild", true));
+            AddBinding(m_GlobalUndoTrackBulldozeBinding = new ValueBinding<bool>(Group, "globalUndoTrackBulldoze", true));
+            AddBinding(m_GlobalUndoTrackUpgradeBinding = new ValueBinding<bool>(Group, "globalUndoTrackUpgrade", true));
+            AddBinding(m_GlobalUndoTrackZoneBinding = new ValueBinding<bool>(Group, "globalUndoTrackZone", true));
+            AddBinding(m_GlobalUndoYieldingBinding = new ValueBinding<bool>(Group, "globalUndoYielding", false));
+            AddBinding(m_GlobalUndoYieldingToolBinding = new ValueBinding<string>(Group, "globalUndoYieldingTool", string.Empty));
+            AddBinding(m_GlobalUndoActiveKindBinding = new ValueBinding<string>(Group, "globalUndoActiveKind", "none"));
+            AddBinding(m_GlobalUndoTopKindBinding = new ValueBinding<string>(Group, "globalUndoTopKind", "none"));
+            AddBinding(m_GlobalUndoTopCountBinding = new ValueBinding<int>(Group, "globalUndoTopCount", 0));
+            AddBinding(m_GlobalUndoHistoryJsonBinding = new ValueBinding<string>(Group, "globalUndoHistoryJson", "[]"));
+            AddBinding(m_GlobalUndoPanelOpenBinding = new ValueBinding<bool>(Group, "globalUndoPanelOpen", false));
+            AddBinding(new TriggerBinding(Group, "undo", () => Mod.Replay?.RequestUndo()));
+            AddBinding(new TriggerBinding(Group, "cancelUndo", () => Mod.Replay?.Pause()));
+            AddBinding(new TriggerBinding(Group, "stopUndo", () => Mod.Replay?.Stop()));
+            AddBinding(new TriggerBinding(Group, "dismissUndoNotice", DismissNotice));
+            AddBinding(new TriggerBinding(Group, "clearGlobalUndoHistory", ClearHistory));
+            AddBinding(new TriggerBinding(Group, "toggleGlobalUndoPanel", () => SetPanelOpen(!m_PanelOpen)));
+            AddBinding(new TriggerBinding<bool>(Group, "setGlobalUndoPanelOpen", SetPanelOpen));
+            AddBinding(new TriggerBinding<bool>(Group, "setInputBlocked", inputBlocked =>
+            {
+                if (Mod.Replay != null) Mod.Replay.InputBlocked = inputBlocked;
+            }));
+            AddBinding(new TriggerBinding<string, bool>(Group, "setOption", SetOption));
+        }
+
+        protected override void OnUpdate()
+        {
+            base.OnUpdate();
+            UndoReplaySystem replay = World.GetExistingSystemManaged<UndoReplaySystem>();
+            bool canUse = replay?.CanUse == true && Compatibility.CanAccessUi;
+            m_CanUseBinding.Update(canUse);
+            if (!canUse)
+            {
+                m_PanelOpen = false;
+                return;
+            }
+
+            var undoUi = replay.History.GetSelectiveUiSnapshot(replay.SelectedCategories, replay.Snapshots);
+            UndoAssetMask undoMaskUi = undoUi.HasActiveUndo ? undoUi.EffectiveMask : replay.SelectedCategories;
+            bool canUndo = replay.CanStart && undoUi.CanUndo;
+            bool undoInProgress = undoUi.IsInProgress;
+            bool undoBusy = undoUi.HasActiveUndo;
+            int undoNext = undoUi.NextCount;
+            int undoRestored = undoBusy ? undoUi.RestoredCount : 0;
+            int undoSkipped = undoBusy ? undoUi.SkippedCount : 0;
+            int undoTotal = undoBusy ? undoUi.ActiveTotalCount : 0;
+            string undoNotice = undoUi.Notice ?? string.Empty;
+            string undoFinishedNotice = undoUi.FinishedNotice ?? string.Empty;
+            int undoNotCaptured = undoUi.NotCapturedCount;
+            int undoHistoryDepth = undoUi.HistoryDepth;
+            bool undoZeroMatch = undoUi.ZeroMatch;
+            m_OptUndoFxBinding.Update(Mod.Settings?.EnableUndoProgressFx == true);
+            m_CompatCanUndoBinding.Update(Compatibility.CanReplay);
+            m_UndoIncludeBuildingsBinding.Update((undoMaskUi & UndoAssetMask.Buildings) != 0);
+            m_UndoIncludeNetworksBinding.Update((undoMaskUi & UndoAssetMask.Networks) != 0);
+            m_UndoIncludeAreasBinding.Update((undoMaskUi & UndoAssetMask.Areas) != 0);
+            m_UndoIncludeTreesBinding.Update((undoMaskUi & UndoAssetMask.Trees) != 0);
+            m_UndoIncludePropsBinding.Update((undoMaskUi & UndoAssetMask.Props) != 0);
+            m_UndoIncludeDecalsBinding.Update((undoMaskUi & UndoAssetMask.Decals) != 0);
+            m_UndoBusyBinding.Update(undoBusy);
+            m_UndoNoticeBinding.Update(undoNotice);
+            m_UndoFinishedNoticeBinding.Update(undoFinishedNotice);
+            m_CanUndoBinding.Update(canUndo);
+            m_UndoInProgressBinding.Update(undoInProgress);
+            m_UndoNextCountBinding.Update(undoNext);
+            m_UndoRestoredCountBinding.Update(undoRestored);
+            m_UndoTotalCountBinding.Update(undoTotal);
+            m_UndoNotCapturedCountBinding.Update(undoNotCaptured);
+            m_UndoCountBuildingsBinding.Update(canUse ? undoUi.Counts.Buildings : 0);
+            m_UndoCountNetworksBinding.Update(canUse ? undoUi.Counts.Networks : 0);
+            m_UndoCountAreasBinding.Update(canUse ? undoUi.Counts.Areas : 0);
+            m_UndoCountTreesBinding.Update(canUse ? undoUi.Counts.Trees : 0);
+            m_UndoCountPropsBinding.Update(canUse ? undoUi.Counts.Props : 0);
+            m_UndoCountDecalsBinding.Update(canUse ? undoUi.Counts.Decals : 0);
+            m_UndoHistoryDepthBinding.Update(undoHistoryDepth);
+            m_UndoSkippedCountBinding.Update(undoSkipped);
+            m_UndoZeroMatchBinding.Update(undoZeroMatch);
+            m_UndoFinishedRestoredCountBinding.Update(undoUi.FinishedRestoredCount);
+            m_UndoFinishedSkippedCountBinding.Update(undoUi.FinishedSkippedCount);
+            m_UndoFinishedTotalCountBinding.Update(undoUi.FinishedTotalCount);
+            m_UndoFinishedNotCapturedCountBinding.Update(undoUi.FinishedNotCapturedCount);
+            m_UndoCaptureFailedCountBinding.Update(canUse ? undoUi.CaptureFailedCount : 0);
+
+            GlobalUndoUiState globalUndoUi = replay.History.GetGlobalUiState(replay.Tools);
+            m_GlobalUndoEnabledBinding.Update(globalUndoUi.GlobalUndoEnabled);
+            m_GlobalUndoTrackBuildBinding.Update(globalUndoUi.TrackBuild);
+            m_GlobalUndoTrackBulldozeBinding.Update(globalUndoUi.TrackBulldoze);
+            m_GlobalUndoTrackUpgradeBinding.Update(globalUndoUi.TrackUpgrade);
+            m_GlobalUndoTrackZoneBinding.Update(globalUndoUi.TrackZone);
+            m_GlobalUndoYieldingBinding.Update(canUse && globalUndoUi.ExternalToolYielding);
+            m_GlobalUndoYieldingToolBinding.Update(canUse ? (globalUndoUi.ExternalToolName ?? string.Empty) : string.Empty);
+            m_GlobalUndoActiveKindBinding.Update(canUse ? (globalUndoUi.ActiveStepKind ?? "none") : "none");
+            m_GlobalUndoTopKindBinding.Update(canUse ? (globalUndoUi.TopStepKind ?? "none") : "none");
+            m_GlobalUndoTopCountBinding.Update(canUse ? globalUndoUi.TopStepCount : 0);
+            m_GlobalUndoHistoryJsonBinding.Update(canUse ? (globalUndoUi.HistoryJson ?? "[]") : "[]");
+            m_GlobalUndoPanelOpenBinding.Update(m_PanelOpen);
+
+        }
+
+        private void SetPanelOpen(bool open)
+        {
+            m_PanelOpen = open && Mod.Replay?.CanUse == true;
+            m_GlobalUndoPanelOpenBinding.Update(m_PanelOpen);
+        }
+
+        private static void DismissNotice()
+        {
+            var replay = Mod.Replay;
+            if (replay != null) replay.History.DismissFinishedNotice(replay.Snapshots);
+        }
+
+        private static void ClearHistory()
+        {
+            var replay = Mod.Replay;
+            if (replay?.CanUse == true && !replay.HasPendingWrites)
+                replay.History.ClearHistory(replay.Snapshots);
+        }
+
+        private static void SetOption(string key, bool value)
+        {
+            var settings = Mod.Settings;
+            if (settings == null || Mod.Replay?.CanUse != true) return;
+            switch (key)
+            {
+                case "enableUndoProgressFx": settings.EnableUndoProgressFx = value; break;
+                case "globalUndoEnabled": settings.EnableGlobalUndo = value; break;
+                case "undoTrackBuild": settings.UndoTrackBuild = value; break;
+                case "undoTrackBulldoze": settings.UndoTrackBulldoze = value; break;
+                case "undoTrackUpgrade": settings.UndoTrackUpgrade = value; break;
+                case "undoTrackZone": settings.UndoTrackZone = value; break;
+                case "undoBuildings": settings.UndoBuildings = value; break;
+                case "undoNetworks": settings.UndoNetworks = value; break;
+                case "undoAreas": settings.UndoAreas = value; break;
+                case "undoTrees": settings.UndoTrees = value; break;
+                case "undoProps": settings.UndoProps = value; break;
+                case "undoDecals": settings.UndoDecals = value; break;
+                default: return;
+            }
+            settings.ApplyAndSave();
+        }
+    }
+}

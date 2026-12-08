@@ -1,0 +1,217 @@
+using System;
+using System.Collections.Generic;
+using Colossal;
+using Game.Modding;
+
+namespace UndoLastAction
+{
+    internal sealed class ModLocaleSource : IDictionarySource
+    {
+        private readonly Settings m_Settings;
+        private readonly string m_Locale;
+        private readonly LocaleEN m_English;
+        private readonly LocaleZH m_Chinese;
+
+        internal ModLocaleSource(Settings settings, string locale)
+        {
+            m_Settings = settings;
+            m_Locale = locale;
+            m_English = new LocaleEN(settings);
+            m_Chinese = new LocaleZH(settings);
+        }
+
+        private bool IsChineseGameLocale => m_Locale.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+
+        private bool UsesChinese =>
+            m_Settings.Language == InterfaceLanguage.SimplifiedChinese ||
+            (m_Settings.Language != InterfaceLanguage.English && IsChineseGameLocale);
+
+        public IEnumerable<KeyValuePair<string, string>> ReadEntries(
+            IList<IDictionaryEntryError> errors, Dictionary<string, int> indexCounts)
+        {
+            var entries = UsesChinese
+                ? m_Chinese.ReadEntries(errors, indexCounts)
+                : m_English.ReadEntries(errors, indexCounts);
+            foreach (var entry in entries)
+                yield return entry;
+
+            // Keep language names in the game locale so they remain recognizable after a switch.
+            yield return new KeyValuePair<string, string>(
+                m_Settings.GetEnumValueLocaleID(InterfaceLanguage.FollowGame), IsChineseGameLocale ? "跟随游戏" : "Follow Game");
+            yield return new KeyValuePair<string, string>(
+                m_Settings.GetEnumValueLocaleID(InterfaceLanguage.SimplifiedChinese), IsChineseGameLocale ? "汉语" : "Chinese");
+            yield return new KeyValuePair<string, string>(
+                m_Settings.GetEnumValueLocaleID(InterfaceLanguage.English), IsChineseGameLocale ? "英语" : "English");
+        }
+
+        public void Unload() { }
+    }
+
+    public sealed class LocaleEN : IDictionarySource
+    {
+        private readonly Settings m_Settings;
+
+        public LocaleEN(Settings settings)
+        {
+            m_Settings = settings;
+        }
+
+        public IEnumerable<KeyValuePair<string, string>> ReadEntries(IList<IDictionaryEntryError> errors, Dictionary<string, int> indexCounts)
+        {
+            return new Dictionary<string, string>
+            {
+                { m_Settings.GetSettingsLocaleID(), "Undo Last Action" },
+                { m_Settings.GetBindingMapLocaleID(), "Undo Last Action" },
+                { "UndoLastAction.FilterBuildings", "Buildings" },
+                { "UndoLastAction.FilterTrees", "Trees" },
+                { "UndoLastAction.FilterProps", "Props" },
+                { "UndoLastAction.FilterDecals", "Decals" },
+                { "UndoLastAction.FilterNetworks", "Roads/Nets" },
+                { "UndoLastAction.FilterAreas", "Surfaces" },
+                { "UndoLastAction.UndoDisabledCompatDesc", "Undo is disabled on this game build: it has not been verified, or the rebuild components are missing." },
+                { "UndoLastAction.OptOff", "OFF" },
+                { "UndoLastAction.UndoGeometryOnly", "Undo rebuilds geometry, not households or simulation state." },
+                { "UndoLastAction.UndoPartial", "Only part of this deletion was recorded (8,000-record snapshot limit)." },
+                { "UndoLastAction.UndoPaused", "Undo paused; deletion is locked until resumed. Click Resume or Undo to continue." },
+                { "UndoLastAction.UndoWaitingOwner", "Waiting for parent buildings to become ready..." },
+                { "UndoLastAction.UndoRoadConflict", "Undo stopped because the road network changed. Conflicting road changes were skipped." },
+                { "UndoLastAction.UndoError", "Undo stopped due to an error; remaining objects were not rebuilt. Reload your save to recover." },
+                { "UndoLastAction.UndoStalled", "Creation requests submitted, but some attached objects were skipped after waiting too long for parent buildings and remain unbuilt. Reload your save to recover; actual rebuilding is not verified." },
+                { "UndoLastAction.UndoSubmitted", "All creation requests have been submitted. Whether the game rebuilds them depends on simulation and is not verified." },
+                { "UndoLastAction.UndoSubmittedPartial", "Creation requests submitted with omissions (some items were skipped or not recorded). Whether the game rebuilds them depends on simulation and is not verified." },
+                { "UndoLastAction.UndoStopped", "Undo stopped. The remaining items were not submitted for rebuild." },
+                { "UndoLastAction.UndoNothingCaptured", "No undo snapshot saved for this deletion (all {0} supported object(s) failed to capture)." },
+                { "UndoLastAction.UndoBtn", "Undo" },
+                { "UndoLastAction.UndoPauseBtn", "Pause" },
+                { "UndoLastAction.UndoStopBtn", "Stop" },
+                { "UndoLastAction.UndoResumeBtn", "Resume" },
+                { "UndoLastAction.UndoDismissBtn", "Dismiss" },
+                { "UndoLastAction.UndoRemainingNotRebuiltLabel", "Remaining not rebuilt" },
+                { "UndoLastAction.UndoProgressLabel", "Creation requests submitted" },
+                { "UndoLastAction.UndoSkippedLabel", "Skipped" },
+                { "UndoLastAction.UndoNotCapturedLabel", "Not captured" },
+                { "UndoLastAction.UndoFinishedSummary", "Submitted {0} / {1}" },
+                { "UndoLastAction.UndoScopeLabel", "Undo Scope" },
+                { "UndoLastAction.UndoEnableRemainingCategories", "Enable remaining categories" },
+                { "UndoLastAction.UndoZeroMatchHint", "Top undo snapshot has no records matching the selected undo categories ({0} snapshot(s) queued)." },
+                { "UndoLastAction.UndoScopeQuickEditHint", "Click to adjust Undo Scope in Options" },
+                { "UndoLastAction.UndoBarrierTimeout", "Undo paused while waiting for the game to commit deletion. Resume to check again." },
+                { "UndoLastAction.UndoProgressEffects", "Progress effects" },
+                { "UndoLastAction.GlobalUndoTitle", "Undo Last Action" },
+                { "UndoLastAction.GlobalUndoTopBtnTooltip", "Left-click: Open undo history panel • Right-click: Undo last action (Ctrl+Z)" },
+                { "UndoLastAction.GlobalUndoEmpty", "No undo steps recorded yet." },
+                { "UndoLastAction.GlobalUndoBtn", "Undo Last" },
+                { "UndoLastAction.GlobalUndoClearBtn", "Clear" },
+                { "UndoLastAction.GlobalUndoTrackingLabel", "Tracking" },
+                { "UndoLastAction.GlobalUndoMasterToggle", "Undo Last Action" },
+                { "UndoLastAction.GlobalUndoTrackBuild", "Build" },
+                { "UndoLastAction.GlobalUndoTrackBulldoze", "Bulldoze" },
+                { "UndoLastAction.GlobalUndoTrackUpgrade", "Upgrade" },
+                { "UndoLastAction.GlobalUndoTrackZone", "Zone" },
+                { "UndoLastAction.GlobalUndoYieldingBanner", "Ctrl+Z yielded to {0}" },
+                { "UndoLastAction.GlobalUndoKindBulkDelete", "Bulk Delete" },
+                { "UndoLastAction.GlobalUndoKindBulldoze", "Bulldoze" },
+                { "UndoLastAction.GlobalUndoKindBuild", "Build" },
+                { "UndoLastAction.GlobalUndoKindUpgrade", "Upgrade / Replace" },
+                { "UndoLastAction.GlobalUndoKindZone", "Zoning" },
+                { "UndoLastAction.GlobalUndoKindMixed", "Mixed Action" },
+                { "UndoLastAction.GlobalUndoItemsUnit", "items" },
+                { "UndoLastAction.GlobalUndoZonesUnit", "blocks" },
+                { "UndoLastAction.GlobalUndoLatestTag", "Next" },
+                { "UndoLastAction.GlobalUndoTimeJustNow", "Just now" },
+                { "UndoLastAction.GlobalUndoTimeSeconds", "{0}s ago" },
+                { "UndoLastAction.GlobalUndoTimeMinutes", "{0}m ago" },
+                { "UndoLastAction.GlobalUndoTimeHours", "{0}h ago" },
+
+            };
+        }
+
+        public void Unload()
+        {
+        }
+    }
+
+    public sealed class LocaleZH : IDictionarySource
+    {
+        private readonly Settings m_Settings;
+
+        public LocaleZH(Settings settings)
+        {
+            m_Settings = settings;
+        }
+
+        public IEnumerable<KeyValuePair<string, string>> ReadEntries(IList<IDictionaryEntryError> errors, Dictionary<string, int> indexCounts)
+        {
+            return new Dictionary<string, string>
+            {
+                { m_Settings.GetSettingsLocaleID(), "撤回上一步" },
+                { m_Settings.GetBindingMapLocaleID(), "撤回上一步" },
+                { "UndoLastAction.FilterBuildings", "建筑" },
+                { "UndoLastAction.FilterTrees", "树木" },
+                { "UndoLastAction.FilterProps", "摆件" },
+                { "UndoLastAction.FilterDecals", "贴花" },
+                { "UndoLastAction.FilterNetworks", "道路路面" },
+                { "UndoLastAction.FilterAreas", "地表" },
+                { "UndoLastAction.UndoDisabledCompatDesc", "当前游戏版本未验证或重建组件缺失，撤回已禁用。" },
+                { "UndoLastAction.OptOff", "关" },
+                { "UndoLastAction.UndoGeometryOnly", "撤回仅重建几何与部分属性，不恢复住户或模拟状态。" },
+                { "UndoLastAction.UndoPartial", "此次删除仅记录了一部分（每份快照最多 8,000 条记录）。" },
+                { "UndoLastAction.UndoPaused", "撤回已暂停，完成前无法继续删除；请点击继续或撤回按钮以恢复推进。" },
+                { "UndoLastAction.UndoWaitingOwner", "正在等待所属建筑就绪…" },
+                { "UndoLastAction.UndoRoadConflict", "路网在记录后发生变化，撤回已停止，冲突的道路未被改动。" },
+                { "UndoLastAction.UndoError", "撤回异常已停止，剩余对象未重建，可读档恢复。" },
+                { "UndoLastAction.UndoStalled", "创建请求已提交，但部分附属对象因等待主建筑超时被跳过且未重建，可读档恢复；其余已提交项是否重建由模拟决定，未作校验。" },
+                { "UndoLastAction.UndoSubmitted", "创建请求已全部提交，游戏是否真正重建由模拟决定，本工具未作校验。" },
+                { "UndoLastAction.UndoSubmittedPartial", "创建请求已全部提交，但存在未记录或被跳过的对象；游戏是否真正重建由模拟决定，本工具未作校验。" },
+                { "UndoLastAction.UndoStopped", "撤回已停止，其余对象未提交重建。" },
+                { "UndoLastAction.UndoNothingCaptured", "本次删除没有可撤回记录（{0} 个受支持对象均捕获失败，未保存新快照）。" },
+                { "UndoLastAction.UndoBtn", "撤回上步" },
+                { "UndoLastAction.UndoPauseBtn", "暂停" },
+                { "UndoLastAction.UndoStopBtn", "停止" },
+                { "UndoLastAction.UndoResumeBtn", "继续" },
+                { "UndoLastAction.UndoDismissBtn", "关闭" },
+                { "UndoLastAction.UndoRemainingNotRebuiltLabel", "剩余未重建" },
+                { "UndoLastAction.UndoProgressLabel", "已提交重建请求" },
+                { "UndoLastAction.UndoSkippedLabel", "已跳过" },
+                { "UndoLastAction.UndoNotCapturedLabel", "未捕获" },
+                { "UndoLastAction.UndoFinishedSummary", "已提交 {0} / {1}" },
+                { "UndoLastAction.UndoScopeLabel", "撤回范围" },
+                { "UndoLastAction.UndoEnableRemainingCategories", "启用剩余撤回类别" },
+                { "UndoLastAction.UndoZeroMatchHint", "栈顶快照中没有匹配当前所选撤回类别的记录（队列剩余 {0} 份）。" },
+                { "UndoLastAction.UndoScopeQuickEditHint", "点击前往「选项」调整可撤回资产范围" },
+                { "UndoLastAction.UndoBarrierTimeout", "等待游戏提交拆除超时，撤回已暂停。继续后将重新检查提交状态。" },
+                { "UndoLastAction.UndoProgressEffects", "进度特效" },
+                { "UndoLastAction.GlobalUndoTitle", "撤回上一步" },
+                { "UndoLastAction.GlobalUndoTopBtnTooltip", "左键：展开撤回历史面板 • 右键：直接撤回上一步 (Ctrl+Z)" },
+                { "UndoLastAction.GlobalUndoEmpty", "暂无可撤回的操作记录。" },
+                { "UndoLastAction.GlobalUndoBtn", "撤回上一步" },
+                { "UndoLastAction.GlobalUndoClearBtn", "清空" },
+                { "UndoLastAction.GlobalUndoTrackingLabel", "记录范围" },
+                { "UndoLastAction.GlobalUndoMasterToggle", "撤回上一步" },
+                { "UndoLastAction.GlobalUndoTrackBuild", "新建" },
+                { "UndoLastAction.GlobalUndoTrackBulldoze", "单删" },
+                { "UndoLastAction.GlobalUndoTrackUpgrade", "升级" },
+                { "UndoLastAction.GlobalUndoTrackZone", "分区" },
+                { "UndoLastAction.GlobalUndoYieldingBanner", "已向 {0} 自动让出 Ctrl+Z" },
+                { "UndoLastAction.GlobalUndoKindBulkDelete", "批量删除" },
+                { "UndoLastAction.GlobalUndoKindBulldoze", "推土机拆除" },
+                { "UndoLastAction.GlobalUndoKindBuild", "新建建造" },
+                { "UndoLastAction.GlobalUndoKindUpgrade", "升级 / 替换" },
+                { "UndoLastAction.GlobalUndoKindZone", "分区涂刷" },
+                { "UndoLastAction.GlobalUndoKindMixed", "复合操作" },
+                { "UndoLastAction.GlobalUndoItemsUnit", "项" },
+                { "UndoLastAction.GlobalUndoZonesUnit", "地块" },
+                { "UndoLastAction.GlobalUndoLatestTag", "下一步" },
+                { "UndoLastAction.GlobalUndoTimeJustNow", "刚刚" },
+                { "UndoLastAction.GlobalUndoTimeSeconds", "{0}秒前" },
+                { "UndoLastAction.GlobalUndoTimeMinutes", "{0}分钟前" },
+                { "UndoLastAction.GlobalUndoTimeHours", "{0}小时前" },
+
+            };
+        }
+
+        public void Unload()
+        {
+        }
+    }
+}

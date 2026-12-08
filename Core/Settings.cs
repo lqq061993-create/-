@@ -1,0 +1,126 @@
+using Colossal.IO.AssetDatabase;
+using Game.Input;
+using Game.Modding;
+using Game.Settings;
+
+namespace UndoLastAction
+{
+    public enum InterfaceLanguage { FollowGame, SimplifiedChinese, English }
+
+    [FileLocation("UndoLastAction")]
+    [SettingsUITabOrder(TabGeneral, TabHotkeys)]
+    [SettingsUIGroupOrder(GroupGlobalUndo, GroupUndo, GroupHotkeysUndo)]
+    [SettingsUIShowGroupName(GroupGlobalUndo, GroupUndo, GroupHotkeysUndo)]
+    [SettingsUIKeyboardAction(UndoActionName, ActionType.Button, canBeEmpty: true)]
+    [SettingsUIKeyboardAction(TogglePauseUndoActionName, ActionType.Button, canBeEmpty: true)]
+    [SettingsUIKeyboardAction(StopUndoActionName, ActionType.Button, canBeEmpty: true)]
+    public class Settings : ModSetting
+    {
+        public const string TabGeneral = "General";
+        public const string TabHotkeys = "Hotkeys";
+        public const string GroupGlobalUndo = "GlobalUndo";
+        public const string GroupUndo = "Undo";
+        public const string GroupHotkeysUndo = "HotkeysUndo";
+
+        public const string UndoActionName = "UndoMarqueeDelete";
+        public const string TogglePauseUndoActionName = "TogglePauseUndo";
+        public const string StopUndoActionName = "StopMarqueeUndo";
+
+        public Settings(IMod mod) : base(mod) => SetDefaults();
+
+        [SettingsUIHidden]
+        public bool LegacyImportComplete { get; set; }
+
+        [SettingsUISection(TabGeneral, GroupGlobalUndo)]
+        public InterfaceLanguage Language { get; set; }
+
+        [SettingsUISection(TabGeneral, GroupGlobalUndo)]
+        public bool EnableGlobalUndo { get; set; } = true;
+
+        [SettingsUISection(TabGeneral, GroupGlobalUndo)]
+        public bool UndoTrackBuild { get; set; } = true;
+
+        [SettingsUISection(TabGeneral, GroupGlobalUndo)]
+        public bool UndoTrackBulldoze { get; set; } = true;
+
+        [SettingsUISection(TabGeneral, GroupGlobalUndo)]
+        public bool UndoTrackUpgrade { get; set; } = true;
+
+        [SettingsUISection(TabGeneral, GroupGlobalUndo)]
+        public bool UndoTrackZone { get; set; } = true;
+
+        [SettingsUIHidden]
+        public bool UndoTrackTerrain { get; set; }
+
+        [SettingsUISection(TabGeneral, GroupGlobalUndo)]
+        [SettingsUISlider(min = 1f, max = 20f, step = 1f)]
+        public int MaxUndoHistorySteps { get; set; } = 10;
+
+
+        [SettingsUISection(TabGeneral, GroupUndo)]
+        public bool UndoBuildings { get; set; }
+
+        [SettingsUISection(TabGeneral, GroupUndo)]
+        public bool UndoNetworks { get; set; }
+
+        [SettingsUISection(TabGeneral, GroupUndo)]
+        public bool UndoAreas { get; set; }
+
+        [SettingsUISection(TabGeneral, GroupUndo)]
+        public bool UndoTrees { get; set; }
+
+        [SettingsUISection(TabGeneral, GroupUndo)]
+        public bool UndoProps { get; set; }
+
+        [SettingsUISection(TabGeneral, GroupUndo)]
+        public bool UndoDecals { get; set; }
+
+
+        [SettingsUISection(TabHotkeys, GroupHotkeysUndo)]
+        [SettingsUIKeyboardBinding(BindingKeyboard.Z, UndoActionName, ctrl: true)]
+        public ProxyBinding UndoBinding { get; set; }
+
+        [SettingsUISection(TabHotkeys, GroupHotkeysUndo)]
+        [SettingsUIKeyboardBinding(TogglePauseUndoActionName)]
+        public ProxyBinding TogglePauseUndoBinding { get; set; }
+
+        [SettingsUISection(TabHotkeys, GroupHotkeysUndo)]
+        [SettingsUIKeyboardBinding(StopUndoActionName)]
+        public ProxyBinding StopUndoBinding { get; set; }
+
+        [SettingsUISection(TabGeneral, GroupGlobalUndo)]
+        public bool EnableUndoProgressFx { get; set; }
+
+        public override void SetDefaults()
+        {
+            Language = InterfaceLanguage.FollowGame;
+            EnableGlobalUndo = true;
+            UndoTrackBuild = true;
+            UndoTrackBulldoze = true;
+            UndoTrackUpgrade = true;
+            UndoTrackZone = true;
+            UndoTrackTerrain = false;
+            MaxUndoHistorySteps = GlobalUndoPolicy.DefaultHistoryDepth;
+            EnableUndoProgressFx = false;
+            UndoBuildings = UndoNetworks = UndoAreas = UndoTrees = UndoProps = UndoDecals = true;
+        }
+
+        public override void Apply()
+        {
+            base.Apply();
+            Mod.ApplyInterfaceLanguage(this);
+        }
+
+        public UndoAssetMask BuildUndoMask()
+        {
+            UndoAssetMask mask = UndoAssetMask.None;
+            if (UndoBuildings) mask |= UndoAssetMask.Buildings;
+            if (UndoNetworks) mask |= UndoAssetMask.Networks;
+            if (UndoAreas) mask |= UndoAssetMask.Areas;
+            if (UndoTrees) mask |= UndoAssetMask.Trees;
+            if (UndoProps) mask |= UndoAssetMask.Props;
+            if (UndoDecals) mask |= UndoAssetMask.Decals;
+            return mask;
+        }
+    }
+}

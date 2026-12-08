@@ -1,0 +1,6 @@
+/dist/
+/publish/
+/verification.json
+**/bin/
+**/obj/
+**/node_modules/

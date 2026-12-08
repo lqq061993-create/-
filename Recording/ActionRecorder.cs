@@ -1,0 +1,470 @@
+using System;
+using System.Collections.Generic;
+using Colossal.Collections;
+using Colossal.Mathematics;
+using Game;
+using Game.Areas;
+using Game.Buildings;
+using Game.Common;
+using Game.Creatures;
+using Game.Net;
+using Game.Objects;
+using Game.Prefabs;
+using Game.Rendering;
+using Game.Simulation;
+using Game.Tools;
+using Game.Vehicles;
+using Game.Zones;
+using ZoneCell = Game.Zones.Cell;
+using Unity.Collections;
+using Unity.Entities;
+using Unity.Jobs;
+using Unity.Mathematics;
+using UnityEngine;
+using UnityEngine.Experimental.Rendering;
+using NetElevation = Game.Net.Elevation;
+using NetNode = Game.Net.Node;
+using GameObject = Game.Objects.Object;
+
+namespace UndoLastAction
+{
+    internal sealed partial class GlobalUndoManager
+    {
+        private readonly GlobalUndoHistoryStack<GlobalUndoTransaction> m_History =
+            new GlobalUndoHistoryStack<GlobalUndoTransaction>(GlobalUndoPolicy.DefaultHistoryDepth, TerrainTileLogic.DefaultMemoryBudgetBytes);
+        private readonly StrokeCoalescerState m_Coalescer = new StrokeCoalescerState();
+
+        private readonly EntityRemapTable m_EntityRemaps = new EntityRemapTable();
+        internal EntityRemapTable Remaps => m_EntityRemaps;
+
+        private GlobalUndoTransaction m_OpenStroke;
+        private int m_PreApplyFrame = -1;
+        private int m_PostApplyFrame = -1;
+        private int m_NextStepId = 1;
+        private int m_HistoryRevision = 1;
+        private string m_CachedHistoryJson = "[]";
+        private int m_CachedHistoryJsonRevision = -1;
+
+        // Active replay state machine
+        public static GlobalUndoTrackOptions ReadTrackOptions()
+        {
+            Settings s = Mod.Settings;
+            if (s == null)
+            {
+                var defaults = GlobalUndoTrackOptions.AllEnabled;
+                defaults.TrackTerrain = false;
+                return defaults;
+            }
+            return new GlobalUndoTrackOptions
+            {
+                Enabled = s.EnableGlobalUndo,
+                TrackBuild = s.UndoTrackBuild,
+                TrackBulldoze = s.UndoTrackBulldoze,
+                TrackUpgrade = s.UndoTrackUpgrade,
+                TrackZone = s.UndoTrackZone,
+                // Heightmap readback is asynchronous. Capture remains disabled until the
+                // heights produced by an individual brush operation can be identified.
+                TrackTerrain = false,
+            };
+        }
+
+        private void SyncHistoryDepthLimit()
+        {
+            int limit = Mod.Settings != null
+                ? GlobalUndoPolicy.ClampHistoryDepth(Mod.Settings.MaxUndoHistorySteps)
+                : GlobalUndoPolicy.DefaultHistoryDepth;
+            if (m_History.MaxDepth != limit)
+            {
+                int prevCount = m_History.Count;
+                m_History.SetMaxDepth(limit);
+                if (m_History.Count != prevCount)
+                {
+                    MarkHistoryChanged();
+                }
+            }
+        }
+
+        private void MarkHistoryChanged()
+        {
+            m_HistoryRevision++;
+        }
+        public void ClearHistory(SnapshotReplay deletionUndo)
+        {
+            m_OpenStroke = null;
+            m_PreApplyFrame = -1;
+            m_Coalescer.Reset();
+            m_History.Clear();
+            m_PostApplyFrame = -1;
+            m_EntityRemaps.Clear();
+            m_PendingInPlaceRefreshNetPositions.Clear();
+            ClearActiveReplayState(deletionUndo, clearHistory: true);
+            m_Notice = string.Empty;
+            m_CaptureFailedCount = 0;
+            ClearFinishedNotice();
+            MarkHistoryChanged();
+        }
+
+        public void PushBulkDelete(SnapshotReplay.DetachedSnapshot snapshot, string source = "Bulk Delete")
+        {
+            FlushOpenStroke();
+            ClearFinishedNotice();
+
+            if (snapshot == null)
+            {
+                return;
+            }
+
+            if (snapshot.TotalCount <= 0)
+            {
+                if (snapshot.NotCaptured.Total > 0)
+                {
+                    m_CaptureFailedCount = snapshot.NotCaptured.Total;
+                    m_Notice = "UndoNothingCaptured";
+                }
+                else
+                {
+                    m_CaptureFailedCount = 0;
+                    RefreshIdleNotice();
+                }
+                return;
+            }
+
+            var tx = new GlobalUndoTransaction
+            {
+                StepId = m_NextStepId++,
+                Kind = GlobalUndoActionKind.BulkDelete,
+                SourceToolId = source,
+                CreatedUnixSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                DeletedSnapshot = snapshot,
+            };
+            PushTransactionInternal(tx);
+        }
+
+        private void PushTransactionInternal(GlobalUndoTransaction tx)
+        {
+            if (tx == null || !tx.HasAnyPayload)
+            {
+                return;
+            }
+
+            tx.ClearTransientState();
+            SyncHistoryDepthLimit();
+            m_CaptureFailedCount = 0;
+            ClearFinishedNotice();
+            m_History.Push(tx);
+            RefreshIdleNotice();
+            MarkHistoryChanged();
+        }
+
+        private void RefreshIdleNotice()
+        {
+            if (m_ActiveTx != null)
+            {
+                return;
+            }
+
+            GlobalUndoTransaction top = m_History.Peek();
+            if (top == null)
+            {
+                m_Notice = string.Empty;
+                return;
+            }
+
+            if (top.DeletedSnapshot != null && top.DeletedSnapshot.TotalCount > 0)
+            {
+                m_Notice = top.DeletedSnapshot.Truncated ? "UndoPartial" : "UndoGeometryOnly";
+            }
+            else if (top.TerrainPatch != null && top.TerrainPatch.Truncated)
+            {
+                m_Notice = "UndoPartial";
+            }
+            else
+            {
+                m_Notice = string.Empty;
+            }
+        }
+
+        internal GlobalUndoTransaction PeekTopTransaction() => m_History.Peek();
+
+        private static GlobalUndoActionKind ClassifyTransactionKind(GlobalUndoTransaction tx)
+        {
+            bool hasCreated = tx.CreatedEntities.Count > 0;
+            bool hasDeleted = tx.DeletedSnapshot != null && tx.DeletedSnapshot.TotalCount > 0;
+            bool hasIncidental = tx.HasRoadBuildReconciliation ||
+                (hasCreated && !tx.HasSemanticUpgradeOrReplace && tx.InPlaceNetPatches.Count > 0);
+            bool hasSemanticUpgrade = tx.HasSemanticUpgradeOrReplace ||
+                (!hasIncidental && tx.InPlaceNetPatches.Count > 0);
+
+            return GlobalUndoPolicy.ClassifyActionKind(
+                tx.SourceToolId,
+                hasCreated: hasCreated,
+                hasDeleted: hasDeleted,
+                hasSemanticUpgradeOrReplace: hasSemanticUpgrade,
+                hasIncidentalNetAdjustment: hasIncidental,
+                hasZone: tx.ZoneChanges.Count > 0,
+                hasTerrain: tx.TerrainPatch != null && tx.TerrainPatch.TileCount > 0);
+        }
+
+        public void FlushOpenStroke()
+        {
+            if (m_OpenStroke == null)
+            {
+                m_Coalescer.Reset();
+                m_PreApplyFrame = -1;
+                return;
+            }
+
+            GlobalUndoTransaction tx = m_OpenStroke;
+            m_OpenStroke = null;
+            m_Coalescer.Reset();
+            m_PreApplyFrame = -1;
+
+            GlobalUndoTrackOptions opts = ReadTrackOptions();
+            tx.Kind = ClassifyTransactionKind(tx);
+
+            if (tx.Kind == GlobalUndoActionKind.None || !tx.HasAnyPayload)
+            {
+                return;
+            }
+
+            if (!GlobalUndoPolicy.IsKindTracked(in opts, tx.Kind))
+            {
+                return;
+            }
+
+            PushTransactionInternal(tx);
+        }
+
+        public void TickCoalescer(ToolSystem toolSystem, int currentFrame)
+        {
+            SyncHistoryDepthLimit();
+            if (m_OpenStroke == null)
+            {
+                return;
+            }
+
+            string toolId = toolSystem?.activeTool?.toolID ?? string.Empty;
+            bool isBrushing = toolSystem?.activeTool != null && toolSystem.activeTool.brushing;
+            bool appliedThisFrame = m_PreApplyFrame == currentFrame;
+
+            if (m_Coalescer.ShouldFinalize(toolId, isBrushing, appliedThisFrame, currentFrame))
+            {
+                FlushOpenStroke();
+            }
+        }
+
+        public void OnPreApply(
+            EntityManager em,
+            ToolSystem toolSystem,
+            SnapshotReplay deletionUndo,
+            EntityQuery tempQuery,
+            EntityQuery zoneTempQuery)
+        {
+            if (HasActiveUndo || !Compatibility.CanCapture || m_PreApplyFrame == UnityEngine.Time.frameCount)
+            {
+                return;
+            }
+
+            ToolBaseSystem activeTool = toolSystem?.activeTool;
+            if (activeTool == null)
+            {
+                return;
+            }
+
+            GlobalUndoTrackOptions opts = ReadTrackOptions();
+            string toolId = activeTool.toolID ?? string.Empty;
+            string toolTypeName = activeTool.GetType().FullName ?? activeTool.GetType().Name;
+            if (!GlobalUndoPolicy.ShouldCaptureForTool(in opts, toolId, toolTypeName, IsReplaying))
+            {
+                return;
+            }
+
+            bool hasTemp = !tempQuery.IsEmptyIgnoreFilter;
+            bool hasZoneTemp = opts.TrackZone && !zoneTempQuery.IsEmptyIgnoreFilter;
+            if (!hasTemp && !hasZoneTemp)
+            {
+                return;
+            }
+
+            int frame = UnityEngine.Time.frameCount;
+            bool isBrushing = activeTool.brushing;
+            if (!m_Coalescer.ShouldCoalesce(toolId, isBrushing, frame))
+            {
+                FlushOpenStroke();
+            }
+
+            if (m_OpenStroke == null)
+            {
+                m_OpenStroke = new GlobalUndoTransaction
+                {
+                    StepId = m_NextStepId++,
+                    SourceToolId = toolId,
+                    CreatedUnixSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                    PendingModifiedInPlace = new Dictionary<Entity, InPlaceNetRecord>(),
+                    PendingModifiedDeleteFallbacks = new Dictionary<Entity, SnapshotReplay.DetachedSnapshot>(),
+                    PendingTempLineage = new Dictionary<Entity, TempNetLineage>(),
+                    PendingNewTempNodes = new HashSet<Entity>(),
+                    PendingOriginalNetMeta = new Dictionary<Entity, InPlaceNetRecord>(),
+                    PendingDeletedNetFallbacks = new Dictionary<Entity, SnapshotReplay.DetachedSnapshot>(),
+                };
+            }
+
+            m_Coalescer.RecordApply(toolId, isBrushing, frame);
+            m_PreApplyFrame = frame;
+
+            // Stage only the zoning changes proposed for this apply.
+            m_OpenStroke.PendingZoneChanges.Clear();
+            if (opts.TrackZone && hasZoneTemp)
+            {
+                CaptureZonePreApply(em, zoneTempQuery, m_OpenStroke);
+            }
+
+            if ((opts.TrackBulldoze || opts.TrackUpgrade || opts.TrackBuild) && hasTemp)
+            {
+                CaptureTempOriginalsPreApply(em, tempQuery, deletionUndo, m_OpenStroke);
+            }
+        }
+
+        public void OnPostApply(EntityManager em, EntityQuery createdQuery)
+        {
+            if (m_OpenStroke == null || m_PreApplyFrame != UnityEngine.Time.frameCount ||
+                m_PostApplyFrame == m_PreApplyFrame)
+            {
+                return;
+            }
+
+            if (HasActiveUndo)
+            {
+                return;
+            }
+
+            m_PostApplyFrame = m_PreApplyFrame;
+            GlobalUndoTrackOptions opts = ReadTrackOptions();
+
+            List<Entity> createdList = null;
+            if (!createdQuery.IsEmptyIgnoreFilter)
+            {
+                using (NativeArray<Entity> created = createdQuery.ToEntityArray(Allocator.Temp))
+                {
+                    if (created.Length > 0)
+                    {
+                        createdList = new List<Entity>(created.Length);
+                        for (int i = 0; i < created.Length; i++)
+                        {
+                            createdList.Add(created[i]);
+                        }
+                    }
+                }
+            }
+
+            ConfirmZoneChanges(em, m_OpenStroke);
+
+            // 1. Reconcile road-build entity replacements (Node Replace, Edge Replace, Combine, SplitEdge)
+            ReconcileRoadBuildPostApply(
+                em,
+                m_OpenStroke,
+                createdList,
+                out HashSet<Entity> reconciledSkipCreated,
+                out HashSet<Entity> reconciledOriginals,
+                out Dictionary<Entity, Entity> replacedNodeMap);
+
+            // 2. Resolve pending deleted/modified originals: unreconciled deleted -> DeletedSnapshot, alive & mutated -> InPlaceNetPatch
+            ResolvePendingModifiedOriginals(em, m_OpenStroke, opts, reconciledOriginals, replacedNodeMap);
+
+            // 3. Capture newly created entities from this frame (excluding reconciled surviving adjacent roads)
+            if ((opts.TrackBuild || opts.TrackUpgrade) && createdList != null && createdList.Count > 0)
+            {
+                CaptureCreatedEntitiesPostApply(em, createdList, m_OpenStroke, reconciledSkipCreated);
+            }
+
+            // 4. Clear per-frame lineage maps so subsequent frames in a coalesced stroke start clean
+            m_OpenStroke.PendingTempLineage?.Clear();
+            m_OpenStroke.PendingNewTempNodes?.Clear();
+            m_OpenStroke.PendingOriginalNetMeta?.Clear();
+        }
+
+        private bool IsOpenStrokeTrackableNow()
+        {
+            if (m_OpenStroke == null || !m_OpenStroke.HasAnyPayload)
+            {
+                return false;
+            }
+            GlobalUndoTrackOptions opts = ReadTrackOptions();
+            GlobalUndoActionKind kind = ClassifyTransactionKind(m_OpenStroke);
+            return kind != GlobalUndoActionKind.None && GlobalUndoPolicy.IsKindTracked(in opts, kind);
+        }
+
+        public bool CanUndo(UndoAssetMask currentBulkMask)
+        {
+            if (IsPaused)
+            {
+                return true;
+            }
+            if (m_ActiveTx != null)
+            {
+                return false;
+            }
+
+            GlobalUndoTransaction top = IsOpenStrokeTrackableNow()
+                ? m_OpenStroke
+                : m_History.Peek();
+            if (top == null)
+            {
+                return false;
+            }
+
+            if (top.IsBulkDelete)
+            {
+                return top.DeletedSnapshot != null && top.DeletedSnapshot.Counts.GetFilteredSum(currentBulkMask) > 0;
+            }
+
+            return top.HasAnyPayload;
+        }
+
+        public GlobalUndoUiState GetGlobalUiState(ToolSystem toolSystem)
+        {
+            GlobalUndoTrackOptions opts = ReadTrackOptions();
+            ToolBaseSystem activeTool = toolSystem?.activeTool;
+            string activeToolId = activeTool?.toolID ?? string.Empty;
+            string activeToolType = activeTool != null ? (activeTool.GetType().FullName ?? activeTool.GetType().Name) : string.Empty;
+            bool yielding = GlobalUndoPolicy.ShouldYieldCtrlZ(activeToolId, activeToolType);
+
+            if (m_CachedHistoryJsonRevision != m_HistoryRevision)
+            {
+                int n = m_History.Count;
+                var summaries = new List<GlobalUndoStepSummary>(n);
+                for (int i = 0; i < n; i++)
+                {
+                    GlobalUndoTransaction tx = m_History.GetNewestAt(i);
+                    if (tx != null)
+                    {
+                        summaries.Add(tx.ToSummary());
+                    }
+                }
+                m_CachedHistoryJson = GlobalUndoPolicy.SerializeHistoryJson(summaries, maxItems: 12);
+                m_CachedHistoryJsonRevision = m_HistoryRevision;
+            }
+
+            GlobalUndoTransaction top = m_History.Peek();
+            return new GlobalUndoUiState
+            {
+                GlobalUndoEnabled = opts.Enabled,
+                TrackBuild = opts.TrackBuild,
+                TrackBulldoze = opts.TrackBulldoze,
+                TrackUpgrade = opts.TrackUpgrade,
+                TrackZone = opts.TrackZone,
+                TrackTerrain = opts.TrackTerrain,
+                ExternalToolYielding = yielding,
+                ExternalToolName = yielding ? (string.IsNullOrEmpty(activeToolId) ? activeToolType : activeToolId) : string.Empty,
+                ActiveStepKind = m_ActiveTx != null ? GlobalUndoPolicy.FormatActionKindCode(m_ActiveTx.Kind) : "none",
+                TopStepKind = top != null ? GlobalUndoPolicy.FormatActionKindCode(top.Kind) : "none",
+                TopStepCount = top != null ? top.TotalItemCount : 0,
+                HistoryDepth = m_History.Count,
+                TerrainMemoryKB = (int)(m_History.TotalTerrainBytes / 1024L),
+                HistoryRevision = m_HistoryRevision,
+                HistoryJson = m_CachedHistoryJson,
+            };
+        }
+    }
+
+}
